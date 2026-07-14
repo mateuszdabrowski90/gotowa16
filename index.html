@@ -548,6 +548,7 @@
   let currentProduct = null;
   let pendingLocations = [];
   let existingLocs = [];      // lokalizacje już zapisane w BaseLinker (gdy stock > 1)
+  let originalLocs = [];      // kopia oryginalna existingLocs — do wykrywania czy było usunięcie
   let locationTimer = null;
   let history = [];
 
@@ -926,6 +927,7 @@
         currentProduct = product;
         // Inicjalizuj istniejące lokalizacje gdy stock > 1
         existingLocs = (product.stock > 1 && product.existingLocs) ? [...product.existingLocs] : [];
+        originalLocs = [...existingLocs]; // kopia oryginalna do wykrywania zmian
         soundProductFound();
         $('cancel-btn').classList.remove('hidden');
         appState = STATES.LOCATION;
@@ -941,11 +943,15 @@
         Object.keys(LOCATION_MAP).some(k => k.toUpperCase() === code.trim().toUpperCase());
 
       if (!looksLikeLocation) {
-        // Jeśli są już zeskanowane lokalizacje — zapisz je przed przejściem do nowego produktu
-        if (pendingLocations.length > 0) {
-          clearTimeout(locationTimer);
-          locationTimer = null;
-          // Połącz istniejące z nowymi
+        clearTimeout(locationTimer);
+        locationTimer = null;
+
+        // Sprawdź czy cokolwiek się zmieniło — nowe lokalizacje LUB usunięcia z existingLocs
+        const locsWereRemoved = existingLocs.length < originalLocs.length;
+        const hasNewLocs = pendingLocations.length > 0;
+
+        if (hasNewLocs || locsWereRemoved) {
+          // Połącz istniejące (po edycji) z nowymi zeskanowanymi
           const allLocs = [...existingLocs];
           for (const loc of pendingLocations) {
             if (!allLocs.includes(loc)) allLocs.push(loc);
@@ -953,12 +959,13 @@
           const locString = allLocs.join(';');
           const savedProduct = currentProduct;
           appState = STATES.SAVING;
-          renderState(STATES.SAVING, savedProduct, pendingLocations.join(', '));
+          const displayLocs = allLocs.length > 0 ? allLocs.join(', ') : '(usunięto lokalizacje)';
+          renderState(STATES.SAVING, savedProduct, displayLocs);
           const result = await saveLocation(savedProduct.id, locString);
           if (result.ok) {
             cntDone++;
             $('cnt-done').textContent = cntDone;
-            history.unshift({ product: savedProduct, location: pendingLocations.join(', ') });
+            history.unshift({ product: savedProduct, location: displayLocs });
             if (history.length > 15) history.pop();
             renderHistory();
             soundSaved();
@@ -967,15 +974,15 @@
             $('cnt-err').textContent = cntErr;
             soundError();
           }
-        } else {
-          clearTimeout(locationTimer);
-          locationTimer = null;
         }
+
         // Reset i przejdź do nowego produktu
         currentProduct = null;
         pendingLocations = [];
         existingLocs = [];
+        originalLocs = [];
         $('cancel-btn').classList.add('hidden');
+        $('save-product-btn').classList.add('hidden');
         $('multi-stock-warning').classList.add('hidden');
         appState = STATES.PRODUCT;
         await handleScan(code);
@@ -1082,6 +1089,7 @@
     history = []; cntDone = 0; cntErr = 0; currentProduct = null;
     pendingLocations = [];
     existingLocs = [];
+    originalLocs = [];
     clearTimeout(locationTimer);
     locationTimer = null;
     $('multi-stock-warning').classList.add('hidden');
@@ -1100,6 +1108,7 @@
     currentProduct = null;
     pendingLocations = [];
     existingLocs = [];
+    originalLocs = [];
     appState = STATES.PRODUCT;
     renderState(STATES.PRODUCT);
     $('cancel-btn').classList.add('hidden');
