@@ -760,15 +760,38 @@
       if (data.status === 'SUCCESS' && data.products) {
         const keys = Object.keys(data.products);
         if (keys.length > 0) {
-          const p = data.products[keys[0]];
-          // Pobierz stan magazynowy z właściwego magazynu
+          const productId = keys[0];
+          const p = data.products[productId];
           const stockKey = 'bl_' + cfg.warehouseId;
           const stock = (p.stock && p.stock[stockKey]) ? parseInt(p.stock[stockKey]) : 0;
-          // Pobierz istniejące lokalizacje
-          const locKey = 'bl_' + cfg.warehouseId;
-          const existingLocsRaw = (p.locations && p.locations[locKey]) ? p.locations[locKey] : '';
-          const existingLocs = existingLocsRaw ? existingLocsRaw.split(';').map(l => l.trim()).filter(Boolean) : [];
-          return { id: keys[0], name: p.name, sku: p.sku, stock, existingLocs };
+
+          // Pobierz lokalizacje osobnym wywołaniem getInventoryProductsData
+          let existingLocs = [];
+          if (stock > 1) {
+            try {
+              const bodyData = new URLSearchParams({
+                token: cfg.apiKey,
+                method: 'getInventoryProductsData',
+                parameters: JSON.stringify({ inventory_id: cfg.inventoryId, products: [parseInt(productId)] })
+              });
+              const resData = await fetch('https://api.baselinker.com/connector.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: bodyData
+              });
+              const dataFull = await resData.json();
+              if (dataFull.status === 'SUCCESS' && dataFull.products && dataFull.products[productId]) {
+                const pFull = dataFull.products[productId];
+                const locKey = 'bl_' + cfg.warehouseId;
+                const locsRaw = (pFull.locations && pFull.locations[locKey]) ? pFull.locations[locKey] : '';
+                existingLocs = locsRaw ? locsRaw.split(';').map(l => l.trim()).filter(Boolean) : [];
+              }
+            } catch(e) {
+              // Nie blokuj jeśli nie udało się pobrać lokalizacji
+            }
+          }
+
+          return { id: productId, name: p.name, sku: p.sku, stock, existingLocs };
         }
       }
       return null;
