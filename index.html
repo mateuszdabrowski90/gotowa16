@@ -408,6 +408,21 @@
       display: flex; align-items: center; justify-content: center; gap: 6px;
     }
 
+    .save-product-btn {
+      width: 100%;
+      background: var(--green);
+      border: none;
+      border-radius: var(--radius);
+      padding: 13px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      font-family: var(--font);
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .save-product-btn:active { opacity: 0.85; }
+
     /* Spinner animation */
     @keyframes spin { to { transform: rotate(360deg); } }
     .spinning { display: inline-block; animation: spin 1s linear infinite; }
@@ -476,6 +491,10 @@
 
     <button class="cancel-btn hidden" id="cancel-btn" onclick="cancelProduct()">
       <i class="ti ti-x"></i> Anuluj produkt
+    </button>
+
+    <button class="save-product-btn hidden" id="save-product-btn" onclick="saveProductNow()">
+      <i class="ti ti-device-floppy"></i> Zapisz produkt
     </button>
 
     <div class="history-wrap hidden" id="history-wrap">
@@ -552,6 +571,58 @@
   function removeExistingLoc(index) {
     existingLocs.splice(index, 1);
     renderExistingLocs();
+    // Pokaż przycisk "Zapisz produkt" — użytkownik usunął lokalizację, musi ją zatwierdzić
+    $('save-product-btn').classList.remove('hidden');
+  }
+
+  async function saveProductNow() {
+    if (!currentProduct || appState === STATES.SAVING) return;
+    clearTimeout(locationTimer);
+    locationTimer = null;
+
+    // Połącz istniejące (po ewentualnym usunięciu) z nowymi zeskanowanymi
+    const allLocs = [...existingLocs];
+    for (const loc of pendingLocations) {
+      if (!allLocs.includes(loc)) allLocs.push(loc);
+    }
+
+    const locString = allLocs.join(';');
+    const savedProduct = currentProduct;
+    appState = STATES.SAVING;
+    $('save-product-btn').classList.add('hidden');
+    renderState(STATES.SAVING, savedProduct, allLocs.join(', '));
+
+    const result = await saveLocation(savedProduct.id, locString);
+    if (result.ok) {
+      cntDone++;
+      $('cnt-done').textContent = cntDone;
+      history.unshift({ product: savedProduct, location: allLocs.join(', ') });
+      if (history.length > 15) history.pop();
+      renderHistory();
+      soundSaved();
+      appState = STATES.SUCCESS;
+      renderState(STATES.SUCCESS, savedProduct, allLocs.join(', '));
+      await delay(1400);
+      currentProduct = null;
+      pendingLocations = [];
+      existingLocs = [];
+      $('cancel-btn').classList.add('hidden');
+      $('multi-stock-warning').classList.add('hidden');
+      appState = STATES.PRODUCT;
+      renderState(STATES.PRODUCT);
+    } else {
+      cntErr++;
+      $('cnt-err').textContent = cntErr;
+      soundError();
+      appState = STATES.ERROR;
+      renderState(STATES.ERROR, null, null, result.error);
+      await delay(2500);
+      appState = STATES.LOCATION;
+      renderState(STATES.LOCATION, savedProduct, pendingLocations.join(', '));
+      renderExistingLocs();
+      $('save-product-btn').classList.remove('hidden');
+    }
+    refocus();
   }
   let cntDone = 0, cntErr = 0;
   let cfg = { apiKey: '', inventoryId: '', warehouseId: "107563", mode: 'demo' };
@@ -1014,6 +1085,7 @@
     clearTimeout(locationTimer);
     locationTimer = null;
     $('multi-stock-warning').classList.add('hidden');
+    $('save-product-btn').classList.add('hidden');
     appState = STATES.PRODUCT;
     $('cnt-done').textContent = '0';
     $('cnt-err').textContent = '0';
@@ -1031,6 +1103,7 @@
     appState = STATES.PRODUCT;
     renderState(STATES.PRODUCT);
     $('cancel-btn').classList.add('hidden');
+    $('save-product-btn').classList.add('hidden');
     $('multi-stock-warning').classList.add('hidden');
     refocus();
   }
